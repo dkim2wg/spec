@@ -1,7 +1,7 @@
 ---
 title: DomainKeys Identified Mail Signatures v2 (DKIM2)
 abbrev: DKIM2 Signatures
-docname: draft-ietf-dkim-dkim2-spec-09
+docname: draft-ietf-dkim-dkim2-spec-10
 submissionType: IETF
 number:
 date:
@@ -46,10 +46,8 @@ normative:
     RFC5890:
     RFC5891:
     RFC6376:
-    RFC6409:
     RFC6522:
     RFC6530:
-    RFC6648:
     RFC7372:
     RFC7405:
     RFC8017:
@@ -57,16 +55,17 @@ normative:
     RFC8259:
     RFC8601:
     DKIMKEYS: I-D.ietf-dkim-dkim2-dns
-    FIPS-180-4: NIST.FIPS.180-4
     FIPS-204:
-        title: Module-Lattice-Based Digital Signature Standard
-        author:
-          - org: National Institute of Standards and Technology
-        date: 2024-08
-        seriesinfo:
-            NIST FIPS: "204"
-            DOI: 10.6028/NIST.FIPS.204
-        target: https://doi.org/10.6028/NIST.FIPS.204
+      title: Module-Lattice-Based Digital Signature Standard
+      author:
+        org: National Institute of Standards and Technology
+      date: 2024-08
+      seriesinfo:
+        NIST FIPS: "204"
+        DOI: 10.6028/NIST.FIPS.204
+    NIST.SP.800-186:
+    NIST.FIPS.180-4:
+    NIST.FIPS.186-5:
 
 informative:
     RFC1047:
@@ -74,6 +73,8 @@ informative:
     RFC4732:
     RFC4870:
     RFC5598:
+    RFC6409:
+    RFC6648:
     RFC7208:
     RFC8301:
     RFC8617:
@@ -206,9 +207,7 @@ changes. We call a Forwarder that makes such changes a Reviser.
 ## Verifier
 
 Elements in the mail system that verify signatures are referred to as
-Verifiers.  These may be Forwarders, Revisers, MTAs, Mail Delivery
-Agents (MDAs), or MUAs.
-It is an expectation of DKIM2 that a recipient of a message will
+Verifiers. It is an expectation of DKIM2 that a recipient of a message will
 wish to verify some or all signatures before determining whether or
 not to accept the message or pass it on to another entity.
 
@@ -283,8 +282,12 @@ Recipe
 : A set of instructions encoded as a JSON object within the r= tag
 of a Message-Instance header field.  Recipes allow a Verifier to
 reconstruct the previous state of a message from its current state,
-by specifying which parts of the header fields or body to copy and
-which literal values to substitute.
+by specifying which parts of the header fields (if a Header Recipe)
+or body (if a Body Recipe) to copy and which literal values to substitute.
+
+Null Recipe
+: A Body Recipe that records that no instructions are being provided
+to allow the previous state of a message body to be reconstructed.
 
 Chain of Custody
 : The sequence of DKIM2-Signature header fields on a message, each
@@ -312,21 +315,26 @@ subdomains can assert that parent domain From header fields are
 Authentic. The Domain Policy Record for example.com lives at
 _domainkey.example.com.
 
-Fully Verified DKIM2 Message
-: A Fully Verified DKIM2 Message is one which meets all the
-requirements set out in this specification on Signers, particularly
-those for generating DKIM2-Signature and Message-Instance header
-fields. Further, when transmitted, the SMTP MAIL FROM and RCPT TO
-will match the values recorded in the most recent DKIM2-Signature
-header field.
-
 Provisionally Verified
 : A message is said to be Provisionally Verified if a cryptographic
 check shows that the hash and signature values in the highest numbered
 Message-Instance and DKIM2-Signature header fields correspond
 with the message to hand, along with some consistency checks on
-these header fields. This is a precondition for the message being a Fully
-Verified DKIM2 Message but not a guarantee that it is.
+these header fields. This is a precondition for the message being
+a Correctly Transported DKIM2 Message but not a guarantee that it is.
+
+Correctly Transported DKIM2 Message
+: A Correctly Transported DKIM2 Message is one which meets the
+requirements set out in this specification on Signers, particularly
+those for generating DKIM2-Signature and Message-Instance header
+fields. It will have a complete Chain of Custody and all From
+header fields are Authentic.
+
+Fully Verified DKIM2 Message
+: A Fully Verified DKIM2 Message is a Correctly Transported DKIM2
+Message where the Message-Instance header fields do not specify
+any Null Recipes and so it is possible to determine the original
+contents of the message.
 
 ## Whitespace
 
@@ -385,18 +393,18 @@ case-sensitive.
 # Signing and verification cryptographic algorithms {#algorithms}
 
 DKIM2 supports multiple hashing and digital signature algorithms.
-Two hashing algorithms (SHA256 and SHA512) and three signing algorithms
-(RSA-SHA256, Ed25519-SHA256 and ML-DSA-44) are defined in
+Two hashing algorithms (SHA256 and SHA512) and four signing algorithms
+(RSA-SHA256, Ed25519-SHA256, P-384-SHA384 and ML-DSA-44) are defined in
 this specification. Signers MAY implement either or both of the two
 hashing algorithms and any or all of the signing algorithms. Verifiers
-MUST implement all five algorithms.
+MUST implement all six algorithms.
 
 ## The SHA256 and SHA512 hashing algorithms
 
 The SHA256 hashing algorithm may be used to compute body and header
 hashes as defined in {{computing-body-hash}} and
 {{computing-header-hash}}. As an alternative SHA512 may be used.
-Both hash functions are specified in {{FIPS-180-4}}.
+Both hash functions are specified in [NIST.FIPS.180-4].
 
 The resultant values are identified by the text string "sha256" or
 "sha512" as appropriate and are placed into Message-Instance header
@@ -406,7 +414,7 @@ fields.
 
 The RSA-SHA256 signing algorithm computes a hash over all the Message-Instance
 and DKIM2-Signature header fields as described in {{calculate-signature}} using
-SHA-256 {{FIPS-180-4}}. That hash is then signed by the Signer using the RSA
+SHA-256 [NIST.FIPS.180-4]. That hash is then signed by the Signer using the RSA
 algorithm (defined in PKCS#1 version 1.5 [RFC8017]) supplied with the Signer's
 private key. The hash MUST NOT be truncated or converted into any
 form other than the native binary form before being signed.  The
@@ -423,17 +431,32 @@ text string "rsa-sha256") into DKIM2-Signature header fields.
 ## The Ed25519-SHA256 signing algorithm
 
 The Ed25519-SHA256 signing algorithm computes a hash over all the Message-Instance
-and DKIM2-Signature fields as described in {{calculate-signature}} using
-SHA-256 {{FIPS-180-4}} as the hash-alg. It signs the hash with the PureEdDSA
+and DKIM2-Signature header fields as described in {{calculate-signature}} using
+SHA-256 [NIST.FIPS.180-4] as the hash algorithm. It signs the hash with the PureEdDSA
 variant Ed25519, as defined in Section 5.1 of [RFC8032].
 
 The signature value (expressed in base64) is placed (with the identifying
 text string "ed25519-sha256") into DKIM2-Signature header fields.
 
+## The P-384-SHA384 signing algorithm
+
+The P-384-SHA384 signing algorithm computes a hash over all the Message-Instance
+and DKIM2-Signature header fields as described in {{calculate-signature}} using
+SHA-384 [NIST.FIPS.180-4] as the hash algorithm. It signs the hash with ECDSA
+(Section 6 of [NIST.FIPS.186-5]) on the curve P-384
+[NIST.SP.800-186], using a key of key type "nistp384". The hash
+MUST NOT be truncated or converted into any form other than its
+native binary form before being signed.
+
+The signature is the 96-octet concatenation of r and s, each
+encoded as a 48-octet unsigned big-endian integer. The signature value
+(expressed in base64) is placed (with the identifying
+text string "nistp384-sha384") into DKIM2-Signature header fields.
+
 ## The ML-DSA-44 signing algorithm
 
 The ML-DSA-44 algorithm computes a signature over all the
-Message-Instance and DKIM2-Signature fields as described in
+Message-Instance and DKIM2-Signature header fields as described in
 {{calculate-signature}}. DKIM2 uses "pure" ML-DSA, ML-DSA.Sign and
 ML-DSA.Verify (Algorithms 2 and 3 from {{FIPS-204}}). DKIM2 does
 not use HashML-DSA, the field values are input directly into
@@ -490,10 +513,10 @@ does this by fetching the key from the DNS for the Signing Domain
 specified in the d= field of the DKIM2-Signature header field.
 
 DKIM2 keys are stored in a subdomain named "_domainkey".  Given a
-DKIM2-Signature field with a "d=" tag of "example.com" and a Selector
+DKIM2-Signature header field with a "d=" tag of "example.com" and a Selector
 of "foo.bar", the DNS query will be for "foo.bar._domainkey.example.com".
 
-Keys are held in a TXT RR at the selector name. Records that begin with
+Keys are held in a TXT RR at the Selector name. Records that begin with
 a "v=" tag with a value other than "DKIM1" are ignored. If more than
 one record then remains, this is an error.
 
@@ -932,8 +955,8 @@ is correct.
 *  Unfold all header field continuation lines as described in
    [RFC5322]; in particular, lines with terminators embedded in
    continued header field values (that is, CRLF sequences followed by
-   WSP) MUST be interpreted without the CRLF.  Implementations MUST
-   NOT remove the CRLF at the end of the header field value.
+   WSP) MUST be interpreted without the CRLF. The CRLF at the end of
+   the header field value MUST NOT be removed.
 
 *  Ignore the header fields listed in {{ignoreheaders}}.
 
@@ -962,7 +985,7 @@ is correct.
    then the header fields are placed in the order in which they
    would have been placed into the message header, that is from
    the last within the header upward (the same ordering as is used
-   in the header Recipes (see {{header-recipes}})).
+   in the Header Recipes (see {{header-recipes}})).
 
    It is sometimes suggested that some MTAs re-order
    header fields after they receive a message. If an MTA does change the
@@ -1051,7 +1074,7 @@ The relaxed domain match algorithm is used for four purposes:
    the MAIL FROM domain (mf=). The highest numbered DKIM2-Signature
    header field is checked to establish if the message is Provisionally
    Verified. All the DKIM2-Signature header fields are checked to establish
-   if the message is capable of being a Fully Verified DKIM2 Message.
+   if the message is capable of being a Correctly Transported DKIM2 Message.
 
    The (decoded) mf= value is Parameter1 for the algorithm, the d= value
    is Parameter2.
@@ -1078,7 +1101,7 @@ The relaxed domain match algorithm is used for four purposes:
 1. {:#dsn-rdm} To ensure that a DSN (see {{bounce}}) is not forged, the Signing
    Domain used to send the DSN needs to match a recipient address of the
    message being reported on. That is, a domain from the rt= value of the
-   highest numbered DKIM2-Signature in the message being reported on will
+   highest numbered DKIM2-Signature  header field in the message being reported on will
    have to match with the d= value in the i=1 DKIM2-Signature header field
    of the DSN. Signers of DSNs use this match when choosing d=; receivers
    of DSNs use it to check that the DSN has not been forged.
@@ -1181,7 +1204,7 @@ ABNF:
 The Originator of a message uses the value 1. Further Message-Instance
 header fields are added with a value one more than the current highest
 numbered Message-Instance header field. A message with gaps or duplicates
-in the numbering is not a Fully Verified DKIM2 Message.
+in the numbering is not a Correctly Transported DKIM2 Message.
 
 ABNF:
 
@@ -1268,7 +1291,7 @@ it is expected that header fields will be labeled as DKIM3 instead.
 The Originator of a message uses the value 1. Further DKIM2-Signature
 header fields are added with a value one more than the current highest
 numbered DKIM2-Signature header field. A message with gaps
-or duplicates in the numbering is not a Fully Verified DKIM2 Message.
+or duplicates in the numbering is not a Correctly Transported DKIM2 Message.
 
 ABNF:
 
@@ -1367,13 +1390,13 @@ which it arrived. The domain MUST be a valid DNS name under which a
 DKIM2 key record is published.
 
 The domain name in the nd= tag MUST exactly match the domain name of the
-d= tag of the next DKIM2-Signature in sequence (i=) order.
+d= tag of the next DKIM2-Signature header field in sequence (i=) order.
 
 Note that when an nd= tag is present both mf= and rt= MUST be omitted.
 It is permissible to have a sequence of more than one
 DKIM2-Signature header fields with an nd= tag, but this sequence
 (in unbroken ascending numeric order of i= tags) MUST end with a
-DKIM2-Signature that contains mf= and rt= tags.
+DKIM2-Signature header field that contains mf= and rt= tags.
 
 ABNF:
 
@@ -1385,12 +1408,15 @@ This domain is used to form the query for the public key. The domain
 MUST be a valid DNS name under which the DKIM2 key record is published.
 
 The domain name in the d= tag MUST exactly match the rightmost labels of
-the domain name of the mf= tag. That is to say, the domain name of the
-mf= tag MUST either match the d= domain exactly or be a subdomain
+the domain name of the mf= tag if present. That is to say, the domain name
+of the mf= tag MUST either match the d= domain exactly or be a subdomain
 of the d= domain name.
 
 When the mf= domain is empty (it decodes to "<>"), as will be the case
 for Delivery Status Notifications (DSNs), then no match is required.
+
+Similarly when mf= is absent (but nd= is present, see {{imaginary-hops}}),
+then no match is required.
 
 ABNF:
 
@@ -1439,8 +1465,8 @@ ABNF:
     sig-all     = sig-set *( [FWS] "," [FWS] sig-set )
                                  ; pass if all sig-sets pass
     sig-set     = selector [FWS] ":" [FWS] sig-name [FWS] ":" message-sig
-    sig-name    = %s"rsa-sha256" / %s"ed25519-sha256" / %s"mldsa44" /
-                  x-sig-name
+    sig-name    = %s"rsa-sha256" / %s"ed25519-sha256" /
+                  %s"nistp384-sha384" / %s"mldsa44" / x-sig-name
     x-sig-name  = textstring     ; for later extension
     message-sig = base64string
 
@@ -1496,11 +1522,11 @@ property is demonstrated by the ability to use the domain to sign.
 
 When the From header field has not been modified since the message
 was signed for the very first time, i.e. when the i=1
-DKIM2-Signature field was created, then that From and that
+DKIM2-Signature header field was created, then that From and that
 DKIM2-Signature are the relevant header fields for the comparison.
 
 If another system modifies the From header field, which will be
-apparent by inspecting the header Recipes (see {{header-recipes}}),
+apparent by inspecting the Header Recipes (see {{header-recipes}}),
 then the lowest numbered (i=) DKIM2-Signature header field whose
 m= value is greater than or equal to the m= value of the
 Message-Instance header field with the Recipe will,
@@ -1511,7 +1537,7 @@ A From header field with more than one email address, or one that
 uses domain-literals (IP addresses instead of domains), can
 never be Authentic. If a message has such a From header field
 it will not be possible for a Verifier to conclude that it is
-a Fully Verified DKIM2 Message.
+a Correctly Transported DKIM2 Message.
 
 ## Using subdomains to make From header fields Authentic {#subdomain-from}
 
@@ -1527,6 +1553,34 @@ the From header field. When this is not appropriate a parent
 domain can publish a Domain Policy Record (see {{domain-policy}})
 to prevent the "upwards" comparison from occurring.
 
+## New From header field when a message body is changed {#newfrom}
+
+Whenever a system changes the message body of an incoming
+DKIM2 message before sending it to another system the From
+header field MUST also be changed, unless the change is
+recorded as a Null Recipe, in which case changing the From header
+field is optional.
+
+As with all such changes, the new From header field MUST
+be Authentic.
+
+If a non-DKIM2 message is being altered before sending it (that is
+a Message-Instance header field with m=1 is being generated) then
+there is no necessity to alter the From header field.
+
+This requirement to change the From header field means an MUA
+that is unaware of DKIM2 will not be misled into thinking
+that a delivered message with a changed body was exactly
+what was sent by the entity mentioned in the From header field.
+The exception for a Null Recipe is because messages with
+a Null Recipe will only be accepted by an MTA whose local
+policy means that they are totally content that message bodies
+are being altered by another system (see {{nullrecipetrust}}).
+
+In order to simplify the task of a Verifier the Body Recipe
+and the Recipe for the change of the From header field MUST
+be placed in the same Message-Instance header field.
+
 # Signer actions
 
 This section gives the actions that need to be undertaken by the Signer
@@ -1537,7 +1591,7 @@ already contains DKIM2-Signature or Message-Instance header
 fields) then a Signer MUST NOT sign the message unless it is
 a Fully Verified DKIM2 Message (see {{verification}}), or
 there is an out-of-band arrangement covering the situation
-(see {{imaginary-hops}}).
+(see {{imaginary-hops}} and also {{nullrecipetrust}}).
 
 ## Add any necessary Message-Instance header fields
 
@@ -1549,20 +1603,26 @@ as described in {{computing-header-hash}}.
 
 If the message does not contain a Message-Instance header field then one
 MUST be added. If hashing the message body or relevant header fields does not
-give the same hash values as those recorded in the highest version
-(m=) Message-Instance header field then a new Message-Instance
+give the same hash values as those recorded in the highest revision
+number (m=) Message-Instance header field then a new Message-Instance
 header field MUST be added.
 
 Such a Message-Instance header field MUST contain Recipes to allow
 recreation of the message corresponding to the hash values in the
 previously highest numbered Message-Instance header field.
 Alternatively, it could contain a
-null Recipe to indicate that recreating the previous version
+Null Recipe to indicate that recreating the previous version
 of the message body will not be possible. Null Recipes cannot
 be used in respect of header field changes.
 
-Using a null Recipe will impact the extent to which a message
+Using a Null Recipe will impact the extent to which a message
 can be verified (see {{verification}}).
+
+If the message body has been altered (and a Body Recipe other
+than a Null Recipe documents this) then the From header field
+MUST also be changed (see {{newfrom}}) except when a message
+first enters the DKIM2 ecosystem and the Message-Instance
+header field being generated has revision number m=1.
 
 A system may add more than one Message-Instance header field if it
 wishes to do so, but the DKIM2 design allows all modifications made by
@@ -1573,9 +1633,9 @@ Note that the first (m=1) Message-Instance header field MAY
 contain Recipes if it is wished to record any changes made to a
 message as it enters the DKIM2 ecosystem.
 
-Adding a Message-Instance field with no Recipes (and thus
+Adding a Message-Instance header field with no Recipes (and thus
 the same hash values as the previously highest numbered
-Message-Instance field) is not forbidden; however, it is most
+Message-Instance header field) is not forbidden; however, it is most
 likely to be pointless and a waste of time and energy for all concerned.
 
 ## Provide a Chain of Custody for the message {#chain-of-custody}
@@ -1588,7 +1648,7 @@ deducible by) a Signer.
 The receiver of a message will check for an exact match (including
 the local parts of the email addresses) between the MAIL FROM / RCPT TO
 [RFC5321] protocol values and the mf= and rt= values in the highest numbered
-(most recent) DKIM2-Signature header field. The matching will be case
+(most recently added) DKIM2-Signature header field. The matching will be case
 sensitive for the local part (before the @) and case insensitive for
 the domain (after the @). A Signer MUST ensure that this Chain of Custody
 check will succeed.
@@ -1655,13 +1715,13 @@ key DNS entry within a part of the DNS that they control and the domain owner
 publishes a CNAME pointing at this.
 
 The general expectation is that signatures with an nd= tag have been
-applied by the same system as the next DKIM2-Signature field
+applied by the same system as the next DKIM2-Signature header field
 without an nd= tag. However, as a special case (where arrangements
 have been put in place to cover the situation) a message with an
 nd= tag in the highest numbered DKIM2-Signature header field may
 be sent over an SMTP connection. The receiving system will not be able
 to validate the MAIL FROM and RCPT TO values, so the message will not
-be a Fully Verified DKIM2 Message; whether it is acceptable will depend
+be a Correctly Transported DKIM2 Message; whether it is acceptable will depend
 on out-of-band arrangements. The system MUST then provide a DKIM2-Signature
 header field with a d= tag that exactly matches the nd= tag. Adding
 such a header field will signal that the break in the Chain of Custody
@@ -1678,7 +1738,7 @@ that the From header field in the message will be Authentic
 (see {{authentic-from}}).
 
 If no Signing Domain can make the From header field Authentic, the
-message cannot ever be a Fully Verified DKIM2 Message.
+message cannot ever be a Correctly Transported DKIM2 Message.
 
 In simple terms, the Signing Domain will be equal to, or a
 parent of, the MAIL FROM domain. It will also be equal to,
@@ -1707,7 +1767,7 @@ could assist in the detection of DKIM Replay attacks (see {{DKIM-Replay}}).
 
 Verifiers check the timestamps in DKIM2-Signature header fields and
 if the message is "too old" or "from the future" will classify the
-message as not being a Fully Verified DKIM2 Message. These checks
+message as not being a Correctly Transported DKIM2 Message. These checks
 are made to allow systems to safely discard cached information
 that they may be using to handle DSNs or to detect DKIM Replay.
 
@@ -1727,7 +1787,7 @@ this is achieved is not a matter for this specification.
 A Signer calculates a signature solely over the Message-Instance and
 DKIM2-Signature header fields of the message. The hashes of
 the body and other header fields are covered by the hashes in
-the highest version (m=) Message-Instance header field and hence
+the highest numbered (m=) Message-Instance header field and hence
 the signature will in practice be signing the message as a whole.
 
 Most cryptographic schemes proceed by first calculating a hash value
@@ -1746,8 +1806,8 @@ undertaken in calculating header hashes).
 *  Unfold all header field continuation lines as described in
    [RFC5322]; in particular, lines with terminators embedded in
    continued header field values (that is, CRLF sequences followed by
-   WSP) MUST be interpreted without the CRLF.  Implementations MUST
-   NOT remove the CRLF at the end of the header field value.
+   WSP) MUST be interpreted without the CRLF. The CRLF at the end of
+   the header field value MUST NOT be removed.
 
 *  Delete all WSP characters. This means all WSP characters before and
    after the colon separating the header field name from the header
@@ -1756,7 +1816,7 @@ undertaken in calculating header hashes).
    separator and the CRLF MUST be retained.
 
 *  Place the header fields in order. First come the Message-Instance
-   header fields in ascending instance (m=) order. Second are the
+   header fields in ascending revision number (m=) order. Second are the
    DKIM2-Signature header fields in ascending sequence (i=) order.
    Last of all is an incomplete DKIM2-Signature header field (the
    one that this system is creating) with all tags present except
@@ -1774,69 +1834,102 @@ undertaken in calculating header hashes).
 
 # Verification {#verification}
 
-A Verifier determines whether or not a message is a Fully
-Verified DKIM2 Message. That is whether or not the message meets all the
+A Verifier determines whether or not a message can be classified
+as a Correctly Transported DKIM2 Message and/or a Fully Verified
+DKIM2 Message.
+
+A Correctly Transported DKIM2 Message will meet all of the
 requirements set out in this specification on Signers, particularly
 those for generating DKIM2-Signature and Message-Instance header
-fields.
+fields. Further checks are then made to establish that there is
+a valid Chain of Custody from the original Signer of the message
+up to and including delivery to the system doing the verification.
 
-Further, when a Fully Verified DKIM2 Message is transmitted
-over SMTP, the MAIL FROM and RCPT TO values need to be consistent
-with values in the highest numbered DKIM2-Signature header field.
+In addition to this, the header hashes in every Message-Instance
+header field are checked by applying, in descending order, any
+Header Recipes found in Message-Instance header fields numbered higher
+than it to reconstruct what the message header fields were
+at that stage.
 
-However, it is not only the highest numbered header fields that
-need to give a PASS. The hashes in each Message-Instance header
-field are compared with the message recreated by applying, in
-descending order, the Recipes in every Message-Instance header
-field numbered higher than it. The signatures in each
-DKIM2-Signature header field are checked over the
-Message-Instance header fields numbered up to and including its
-m= value and the DKIM2-Signature header fields numbered below its
-i= value. The message is a Fully Verified DKIM2 Message only when
-all of these give a PASS.
+The signatures in each DKIM2-Signature header field are checked over
+the Message-Instance header fields numbered up to and
+including its m= value and the DKIM2-Signature header fields
+numbered below its i= value. Whilst doing this check the values
+of the body hashes are assumed to be correct.
 
-The body hashes in Message-Instance header fields numbered below
-one with a null Recipe cannot be checked, so such a message is
-not a Fully Verified DKIM2 Message. Whether it is nevertheless
-acceptable (for example, because there is a contractual
-relationship in place) is a matter for local policy.
+The same procedure is then applied by considering any Body
+Recipes to reconstruct what the contents of the body were
+before the alteration described by the Recipe occurred. The
+hash of the reconstructed body is then calculated and compared
+with the value in the relevant Message-Instance header field.
+
+The From header field in the message (and any previous versions
+of that header field if it has been changed) will need to
+be checked to ensure that they are (or were) Authentic
+(see {{authentic-from}}).
+
+If a Message-Instance header field (apart from the first instance,
+with revision number m=1) provides a Body Recipe (other than a
+Null Recipe) then a check is required to determine that the same
+Message-Instance header field has a Header Recipe recording that
+the From header field was changed (see {{newfrom}}).
+
+It will be observed that if a Null Recipe appears in any
+Message-Instance header field then it will not be possible
+to determine what the previous state of the message body was
+and hence whether or not the body hash value recorded in
+any lower numbered Message-Instance header fields is
+correct. In such a case, if verification has otherwise
+been entirely successful, the message is deemed to be a
+Correctly Transported DKIM2 Message. If no Null Recipes
+are present and verification succeeds then the message
+is said to be a Fully Verified DKIM2 Message.
 
 The specific checks that a Verifier makes and a sensible order in
-which to make them are discussed in {{verifier_actions}}.
-This section considers how a Verifier fits into the DKIM2 ecosystem.
+which to make them are discussed further in {{verifier_actions}}.
 
-## Messages that are not Fully Verified DKIM2 Messages
+## Limitations on handling a Correctly Transported DKIM2 Message {#nullrecipetrust}
 
 It is entirely a matter for local policy whether a message being
-a Fully Verified DKIM2 Message makes any difference to whether
+a Correctly Transported DKIM2 Message or a Fully Verified
+DKIM2 Message makes any difference to whether
 or not a message is accepted for delivery.
 
-However, if the message contains DKIM2-Signature or
-Message-Instance header fields but it is not a Fully Verified
-DKIM2 Message then it MUST NOT be sent to another system (without
-some local arrangement being in place). The reason for this is that
-the receiving system will be able to determine that
-the message is not a Fully Verified DKIM2 Message and that this
-would have been entirely apparent at the previous hop.
+There is an expectation, however, that a Fully Verified DKIM2
+Message is likely to be accepted when it is delivered to
+another system if, when that other system runs its own
+Verifier, the message is found to be a Fully Verified DKIM2
+Message. That is because the other system is able to determine
+the original contents of the message and can take a view
+as to whether or not any changes that have been made are
+of an acceptable nature.
 
-To put it another way, it is not possible for an intermediary
-to "patch up" a message that is not a Fully Verified DKIM2 Message
-to make it into one, so an attempt
-to forward the message, without prior arrangement, could well
-fail and adverse conclusions could be drawn from that failure.
+However, if a message that is a Correctly Transported DKIM2
+Message but not a Fully Verified DKIM2 Message is sent to
+another system then the original contents of the message
+cannot be determined. The decision as to whether or not
+the system that changed the message body can be relied
+upon to do benign changes may well be different depending
+on whether there is, for example, an out-of-band
+arrangement in place.
 
-Of course, discarding all the DKIM2 header fields and starting
-again (at i=1 m=1) will mean that whatever the previous
-history of the message might be, there will be a new
-Chain of Custody starting at this point. Naturally, attention
-will need to be paid to the provision that From header fields
-are required to be Authentic (see {{authentic-from}}).
+For example, a receiver may route their email via a third
+party that rewrites URLs to cause them to be routed via a
+security system. Such a receiver will have no qualms in
+accepting email with Null Recipes applied by the third
+party. However, if the email is forwarded to someone else
+they may not be prepared to accept email where they cannot
+establish the original content.
+
+Hence, automatically forwarding something that is not a Fully
+Verified DKIM2 Message could well be unsuccessful without
+prior arrangements being made.
 
 ## Provisionally Verified messages
 
 In order to allow receivers of messages to operate efficiently,
 they MAY make an initial assessment of the likelihood that the
-message is a Fully Verified DKIM2 Message and accept delivery.
+message is a Correctly Transported DKIM2 Message and accept delivery.
 
 This assessment is made by examining only the highest numbered
 DKIM2-Signature header field and the highest numbered
@@ -1845,10 +1938,10 @@ achieve. If the checks, set out below, all pass then the
 message is said to be Provisionally Verified.
 
 If the receiver then determines, upon closer inspection, that the
-message is not a Fully Verified DKIM2 Message after all, or they
-have some other reason for not wishing to accept the message --
-perhaps based on analysis of its contents -- then they MAY
-generate a Delivery Status Notification (DSN) and send that
+message is not a Correctly Transported DKIM2 Message after all, or
+they have some other reason for not wishing to accept the
+message -- perhaps based on analysis of its contents -- then they
+MAY generate a Delivery Status Notification (DSN) and send that
 back to the MAIL FROM address used for the delivery.
 The details of this procedure appear in {{bounce}}.
 
@@ -1892,7 +1985,7 @@ domain match between the d= value and the mf= value
 
 If a Verifier gives a TEMPERROR result (it is not possible with
 the information to hand to determine whether or not the message
-is a Fully Verified DKIM2 Message, see {{output-states}}) a 4xx
+is a Correctly Transported DKIM2 Message, see {{output-states}}) a 4xx
 error code SHOULD be used in the SMTP conversation to allow
 the sending MTA to understand the situation. If the message passed
 Provisional Verification then further attempts to obtain the
@@ -1907,7 +2000,7 @@ numbered DKIM2-Signature header field containing an nd= tag. If no
 such arrangements are in place then the message is not Provisionally
 Verified. If the arrangements are in
 place and later analysis shows that the message cannot be
-converted into a Fully Verified DKIM2 Message then further
+converted into a Correctly Transported DKIM2 Message then further
 out-of-band arrangements will be needed to deal with reporting
 this (using a Delivery Status Notification message or otherwise)
 because the provisions in this specification will not be adequate.
@@ -1941,7 +2034,7 @@ of the message.
 In particular, a receiving system may wish to assess the original form
 of the message. All Recipes recorded in Message-Instance header
 fields could be undone in order (provided
-no null Recipe is present) and an assessment then made of whether the
+no Null Recipe is present) and an assessment then made of whether the
 original message was a Fully Verified DKIM2 Message and in particular
 whether the From header field is Authentic.
 
@@ -1959,46 +2052,55 @@ Fully Verified DKIM2 Message; other checks will need to be made (see
 # Verifier actions {#verifier_actions}
 
 This section discusses the detail of the actions taken by a
-Verifier to determine whether or not a message is a Fully Verified
+Verifier to determine whether or not a message is a Correctly
+Transported DKIM2 Message and perhaps also a Fully Verified
 DKIM2 Message.
 
 ## Output states {#output-states}
 
 For compatibility with the Authentication-Results header field defined
-in [RFC8601] a verification will result in one of five states.
+in [RFC8601] a verification will result in one of six states as
+defined in [AUTHRESULTS].
 
-The states report whether or not the message has traveled to the
-destination without undeclared modifications and along a delivery
-path consistent with this specification. They do not attest
-in any way as to whether the message will be of value to the
-recipient or whether any modifications that have been declared are or
-are not benign.
+The states record if the message has traveled to the destination without
+undeclared modifications and along a delivery path consistent with this
+specification. They may record that a message was unacceptable for
+local policy reasons, but they should not be taken as documenting
+anything relating to the semantic content of the message, or that
+any modifications that have been declared are or are not benign.
 
-The five states are:
+The six states are:
 
 NONE:  The message does not contain any DKIM2-Signature or
        Message-Instance header fields.
 
-PASS:  The message is a Fully Verified DKIM2 Message.
+FULLPASS:  The message is a Fully Verified DKIM2 Message. It should be
+       noted that FULLPASS does not occur in [RFC8601], it has been
+       added in [AUTHRESULTS] as a subset of PASS.
+
+PASS:  The message is a Correctly Transported DKIM2 Message.
 
 FAIL:  Verification of the message was completed but concluded that
-       it was not a Fully Verified DKIM2 Message.
+       it was not a Correctly Transported DKIM2 Message.
 
 PERMERROR:  The message could not be verified due to some error that
-      is unrecoverable, such as a required header field being absent
-      or malformed.
+       is unrecoverable, such as a required header field being absent
+       or malformed. PERMERROR is also
+       used to indicate that the message is unacceptable for a (DKIM2
+       related) local policy reason such as an unacceptable
+       algorithm or a Null Recipe.
 
 TEMPERROR:  The message could not be verified due to a temporary
-      inability to retrieve a DNS record. A later attempt may
-      produce a different result.
+       inability to retrieve a DNS record. A later attempt may
+       produce a different result.
 
-A Verifier MAY cease verifying once the outcome of the verification
-is known.
+A Verifier MAY cease verifying once the final outcome of the
+verification has become apparent.
 
 Verifiers wishing to communicate the results of verification to other
 parts of the mail system may do so in whatever manner they see fit. If
 they wish to provide a human-readable string to describe a result
-that is not a PASS then, in order to provide the
+that is not a PASS or FULLPASS then, in order to provide the
 maximum possible assistance to senders, they SHOULD use the text
 strings specified in this document. These human-readable messages
 are described with m=`<x>` or tag=`<y>` placeholders;
@@ -2030,15 +2132,16 @@ include the human-readable string.
 Verifiers will need to meticulously validate the format and values of all
 relevant Message-Instance and DKIM2-Signature header fields. They
 will also need to ensure that all required instances of these header
-fields are present and that all required tags are present and tags that
+fields are present, that all required tags are present, and that tags that
 cannot appear together do not do so. Unknown tags are to be ignored
 as set out in {{tagvaluelists}}.
 
-No Fully Verified DKIM2 Message will contain a Message-Instance field
-with a higher m= value than occurs in any DKIM2-Signature field.
+No Correctly Transported DKIM2 Message will contain a Message-Instance
+header field with a higher m= revision number than occurs in
+any DKIM2-Signature header field.
 
-There are also requirements on not repeating hash algorithms or
-Selectors.
+There are also requirements for a Signer regarding not repeating hash
+algorithms or Selectors.
 
 To assist debugging, errors in a JSON object specifying Recipes
 SHOULD be called out specifically and the text of invalid Recipe
@@ -2050,10 +2153,12 @@ error message SHOULD NOT confuse this situation with other JSON
 errors. What "unacceptably complex" might mean is a local
 policy decision.
 
-When a message has a null Recipe a Verifier will be unable
-to complete all of the checks on the message, and a PERMERROR will
-result. Whether such a message is nevertheless acceptable is a
-matter for local policy (see {{verification}}).
+When a message has a Null Recipe a Verifier will be unable
+to determine the previous contents of the message body. Whether such
+a message is nevertheless acceptable is a matter for local policy
+(see {{nullrecipetrust}}). If the message is not accepted then
+this SHOULD be reported as a PERMERROR mentioning the presence
+of the relevant Null Recipe.
 
 A message with no DKIM2 header fields at all will be reported as
 NONE. It may of course contain DKIM1 signatures, or it may not
@@ -2082,7 +2187,7 @@ Possible errors:
 
 ## Check the timestamps {#check-timestamps}
 
-A message is not a Fully Verified DKIM2 Message if any of its
+A message is not a Correctly Transported DKIM2 Message if any of its
 DKIM2-Signature header fields was created more than 14 days
 before the message was accepted over SMTP.
 
@@ -2091,12 +2196,12 @@ that attempt to detect DKIM Replay without impacting transmission
 of messages on today's highly reliable and highly connected Internet.
 
 It might be expected that the timestamps on the DKIM2-Signature
-fields were in an ascending order. However, many systems do not
+header fields were in an ascending order. However, many systems do not
 always keep their clocks tightly synchronized with reality, and
 interworking will be impacted if sub-second accuracy is required
 of MTAs. That said, a timestamp that comes from the far future
 may be an attempt to confuse DKIM Replay systems. Hence a message
-is not a Fully Verified DKIM2 Message if any timestamp is from
+is not a Correctly Transported DKIM2 Message if any timestamp is from
 more than one day ahead of when the message was accepted over SMTP.
 
 It should be noted that checking timestamps requires accurate
@@ -2126,7 +2231,7 @@ to matter (and see also {{EAI}}), so the local parts need to match
 exactly. Note that the decoded mf= and rt= values used for these
 matches include the angle brackets around the email addresses.
 
-A Verifier will also need to check, for every DKIM2-Signature field,
+A Verifier will also need to check, for every DKIM2-Signature header field,
 that there is a relaxed domain match (see {{relaxed-domain-match}})
 between the d= Signing Domain and the mf= value. However, if the
 (decoded) mf= value is null (mf=<>) or mf= is absent (there is an
@@ -2139,7 +2244,7 @@ Item [](#cc-rdm){: format="counter"} and are not repeated here.
 If out-of-band arrangements (as explained in {{imaginary-hops}}) apply
 then there may not be a "next DKIM2-Signature" in the message -- it
 is about to be added. Hence, although the message is not presently
-a Fully Verified DKIM2 Message, the intention is that the receiving
+a Correctly Transported DKIM2 Message, the intention is that the receiving
 system will add a DKIM2-Signature header field whose d= matches the
 nd= value, to fix this.
 
@@ -2155,7 +2260,7 @@ Possible errors:
 
 ## Fetch the public key
 
-The public keys of the signatures in DKIM2-Signature fields are
+The public keys of the signatures in DKIM2-Signature header fields are
 needed to complete the verification process. Details of key management and
 representation are described in {{key_management}} and [DKIMKEYS].
 A key record that is malformed cannot be used and the result
@@ -2171,8 +2276,13 @@ Selector value so that it is clear which key has a problem.
 
 {{FIPS-204}} notes that an ML-DSA-44 key that is not exactly 1312
 octets (1752 characters once encoded as a base64string) is to be
-considered malformed. Similarly, Ed25519 keys are exactly 32
-octets (44 characters as a base64string), see [RFC8032].
+considered malformed.
+
+Similarly, Ed25519 keys are exactly 32 octets (44 characters as
+a base64string), see [RFC8032]. P-384 keys are exactly 97 octets
+(132 characters as a base64string), the first of which is 0x04,
+and are a valid point on P-384; any other key is malformed
+(see [DKIMKEYS]).
 
 Note that [DKIMKEYS] deprecates the h=, n=, s= and t= tags;
 DKIM2 ignores them if they are present.
@@ -2310,8 +2420,8 @@ of them):
 
 ## Check for Authentic From header fields
 
-The From header fields within a Fully Verified DKIM2 Message are
-required to be Authentic.
+The From header fields within a Correctly Transported DKIM2 Message
+are required to be Authentic.
 
 A Verifier will need to inspect the currently present From header
 field and any previous From header fields that Recipes show have
@@ -2319,11 +2429,18 @@ been present since the message was first signed. To determine if
 a From header field is Authentic
 the relaxed domain match comparison ({{relaxed-domain-match}}) is used
 to compare the domain(s) in the From header field(s) with the
-relevant DKIM2-Signature field(s).
+relevant DKIM2-Signature header field(s).
 
 Details of how to identify the relevant header fields are given
 in {{authentic-from}}. Note that a From header field with more
 than one address, or with a domain-literal, can never be Authentic.
+
+If a change has been made to the message body which is described
+by a Recipe other than a Null Recipe then a check is needed to
+ensure that the From header field was also changed in the
+same Message-Instance header field (see {{newfrom}}). This
+check is not required for the first (m=1) Message-Instance
+header field.
 
 Possible errors:
 
@@ -2333,6 +2450,7 @@ Possible errors:
     FAIL: DKIM2-Signature i=<x> From uses a domain literal
     TEMPERROR: DKIM2-Signature i=<x> policy for <value> unavailable
     PERMERROR: DKIM2-Signature i=<x> multiple records for <value> policy
+    PERMERROR: Message-Instance m=<x> From header field is unchanged
 
 # DKIM Replay attacks {#DKIM-Replay}
 
@@ -2385,7 +2503,7 @@ then of course counting is of no value, but if the system
 doing bulk replay has added an exploded flag then this can
 still affect decisions regarding delivery.
 
-A Receiver can attempt to distinguish a DKIM Replay attack from
+A receiver can attempt to distinguish a DKIM Replay attack from
 bulk sending (if they view this as valuable) by considering whether
 the messages arrived via an unexpected route, via a third party.
 
@@ -2441,12 +2559,12 @@ just the header fields of that message.
 ## DSN header and SMTP parameters
 
 The DSN itself MUST have appropriate Message-Instance and
-DKIM2-Signature fields, noting that the MAIL FROM to be used
+DKIM2-Signature header fields, noting that the MAIL FROM to be used
 will be null ("<>").
 
 The assurances in this section depend on the message being
 reported upon having been Provisionally Verified. It is not
-necessary to determine that it is a Fully Verified DKIM2 Message
+necessary to determine that it is a Correctly Transported DKIM2 Message
 and of course some DSNs will be sent precisely because that
 is not the case.
 
@@ -2484,14 +2602,14 @@ not signed by DKIM2, such as Received header fields, that were
 not present when the message arrived on its outward journey.
 
 If it is impossible to regenerate the body of the message, because
-a "null Recipe" means that the previous version cannot be
+a "Null Recipe" means that the previous version cannot be
 reconstructed, then the body MUST be removed from the third
 part of the DSN and a `text/rfc822-headers` MIME part MUST
 be supplied.
 
 The resultant DSN is sent to the MAIL FROM address from the now
 highest numbered DKIM2-Signature header field. The DSN itself
-MUST have only one DKIM2-Signature field and only one
+MUST have only one DKIM2-Signature header field and only one
 Message-Instance header field: i.e. it is a new message.
 
 Following these procedures will ensure that no details
@@ -2503,21 +2621,29 @@ hop, if that is required.
 ## Authentication of inbound DSNs
 
 When a system receives a DKIM2 signed DSN, and the included
-original message is also DKIM2 signed, it SHOULD verify that
-the returned message (or just the header fields if the body
-is not present) has not been altered.
+original message is also DKIM2 signed then the system has
+the choice of dealing with the ramifications of the failure
+to deliver itself.
 
-This means:
+Alternatively, if the DSN can be fully authenticated then it
+can be passed back along the Chain of Custody so that another
+system that handled the message at an earlier stage can process
+the DSN. The tests made will cover the DSN itself,
+the header fields of the original message and the body
+of the original message if present.
+
+The tests to be applied are:
 
 1. There is a relaxed domain match (see {{rdm-uses}} Item
 [](#dsn-rdm){: format="counter"})
 between the Signing Domain (d=) of the i=1 DKIM2-Signature header field
 of the DSN and a recipient address of the returned message.
 Recipient addresses are located in the rt= tag of the
-last (highest i= tag) DKIM2-Signature in the returned message.
+most recently added (highest i= value) DKIM2-Signature header
+field in the returned message.
 
-1. The last (highest i= tag) DKIM2-Signature header field of the
-returned message will be one that was generated by the system
+1. The most recently added (highest i= value) DKIM2-Signature header field
+of the returned message will be one that was generated by the system
 receiving the DSN, determined by examining the
 d= and mf= tags of that DKIM2-Signature header field.
 
@@ -2579,13 +2705,14 @@ be received by the Verifier rather than in some local or internal form.
 SMTPUTF8 lets MTAs send and receive non-ASCII characters. For the most
 part DKIM2 works only in ASCII. Domain values used in the SMTP protocol
 (MAIL FROM and RCPT TO) MUST be mapped from U-labels to A-labels before
-being recorded in DKIM2-Signature header fields or used in comparisons (see
+being recorded in DKIM2-Signature header fields and Verifiers will
+need to do the same before making comparisons (see
 [RFC5890] and [RFC5891]). Local parts are recorded unchanged (the base64
 encoding means no difficulties will arise).
 
 Non-ASCII characters can also appear in From header fields, which are
 recorded and compared when checking if they are Authentic. Again, a
-U-label must be mapped to an A-label before comparisons are made or
+U-label will need to be mapped to an A-label before comparisons are made or
 a lookup for a Domain Policy Record is performed. Local
 parts are only ever compared in exact matches.
 
@@ -2647,22 +2774,22 @@ No other IANA actions are requested.
 
 Unsigned header fields can be added or removed without detection, and so
 they cannot safely be relied upon for security decisions. In particular,
-conclusions may be drawn about whether email messages are authentic
-based on Authentication-Results header fields which are unsigned. Of
-course, a Fully Verified DKIM2 Message provides unambiguous information
-about authenticity.
+conclusions may be drawn about whether email messages were determined
+to be valid DKIM2 messages based on Authentication-Results header fields
+which are unsigned. Of course, a Fully Verified DKIM2 Message provides
+unambiguous information about authenticity.
 
 Although a DKIM2 message may only have a single Message-Instance header
-field and just one DKIM2-Signature field, this specification allows for
+field and just one DKIM2-Signature header field, this specification allows for
 many such header fields, multiple hashes and signatures and places no
 limits on the complexity of Recipes. Even if limits were set,
 malicious messages could ignore them. [RFC4732] surveys denial-of-service
 attacks and provides guidance as to how to address them. Implementers
 should take notice of this document and much other advice.
 
-If a message has a null Recipe then it will be impossible to verify
-the nature of any modifications made to the message when the null Recipe
-was added. The expectation is that null Recipes will only
+If a message has a Null Recipe then it will be impossible to verify
+the nature of any modifications made to the message when the Null Recipe
+was added. The expectation is that Null Recipes will only
 be used when there is a contractual relationship between the operators
 doing the modification (perhaps a security gateway of some kind) and
 the next recipient of the message. It is unlikely that this contractual
@@ -2696,6 +2823,18 @@ considerable disruption to existing custom and practice.
 {:numbered="false"}
 
 RFC Editor: please remove this section before publication.
+
+## draft-ietf-dkim-dkim2-spec-10
+{:numbered="false"}
+
+* Definitions for Null Recipe and Correctly Transported DKIM2 Message.
+* Reworked the section on Verification.
+* Added FULLPASS output state; PASS now means Correctly Transported.
+* Removed mention of MUAs verifying DKIM2.
+* Added requirement to change From header field when changing body.
+* Added the P-384-SHA384 signing algorithm.
+* Tidied the MUSTs for Verifier algorithm support.
+* Minor tidying and consistency changes throughout.
 
 ## draft-ietf-dkim-dkim2-spec-09
 {:numbered="false"}
@@ -2758,7 +2897,7 @@ RFC Editor: please remove this section before publication.
 
 * Updated list of unsigned header fields to align with [HDRMAINT].
 * Added sha512 to allow testing of hash function agility.
-* Removed SHOULD NOT for speciously added Message-Instance fields,
+* Removed SHOULD NOT for speciously added Message-Instance header fields,
   we now just point out they are pointless.
 * Added text to forbid repetition of the same hash algorithm or
   the same Selector in any given header field. Provided messages
@@ -2772,7 +2911,7 @@ RFC Editor: please remove this section before publication.
 {:numbered="false"}
 
 * Provided summary of unsigned header fields.
-* Added text for situation when the highest DKIM2-Signature field
+* Added text for situation when the highest DKIM2-Signature header field
   of a message has an nd= tag.
 * Added text to clarify checking of Message-Instance in a DSN.
 
@@ -2781,7 +2920,7 @@ RFC Editor: please remove this section before publication.
 
 * Move list of ignored header fields into its own section.
 * Added the experimental Delivered-To: header field to the list.
-* Remove possibility of a null Recipe for header field changes.
+* Remove possibility of a Null Recipe for header field changes.
 * Add nd= tag as an alternative to mf= rt= for imaginary hops.
 * Change DSN propagation rules so that a DSN always contains
   the message headers up to the point at which the DSN creator

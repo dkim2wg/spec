@@ -1,7 +1,7 @@
 ---
 title: Domain Name Specification for DKIM1 and DKIM2
 abbrev: DKIM DNS
-docname: draft-ietf-dkim-dkim2-dns-03
+docname: draft-ietf-dkim-dkim2-dns-04
 submissionType: IETF
 category: std
 ipr: trust200902
@@ -31,6 +31,7 @@ normative:
     RFC5280:
     RFC5321:
     RFC5322:
+    RFC5480:
     RFC6376:
     RFC7405:
     RFC8017:
@@ -38,22 +39,25 @@ normative:
     RFC8301:
     RFC8463:
     DKIM2SPEC: I-D.ietf-dkim-dkim2-spec
-    ITU-X660-1997:
-      title: "Information technology - Open Systems Interconnection - Procedures for the operation of OSI Registration Authorities: General procedures"
+    ITU-X690-2021:
+      title: "Information technology - ASN.1 encoding rules: Specification of Basic Encoding Rules (BER), Canonical Encoding Rules (CER) and Distinguished Encoding Rules (DER)"
       author:
         org: ITU-T
-      date: 1997-08
+      date: 2021-02
       seriesinfo:
-        ITU-T: Recommendation X.660
+        ITU-T: Recommendation X.690
+      target: https://www.itu.int/rec/T-REC-X.690
     FIPS-204:
-        title: Module-Lattice-Based Digital Signature Standard
-        author:
-          - org: National Institute of Standards and Technology
-        date: 2024-08
-        seriesinfo:
-            NIST FIPS: "204"
-            DOI: 10.6028/NIST.FIPS.204
-        target: https://doi.org/10.6028/NIST.FIPS.204
+      title: Module-Lattice-Based Digital Signature Standard
+      author:
+        org: National Institute of Standards and Technology
+      date: 2024-08
+      seriesinfo:
+        NIST FIPS: "204"
+        DOI: 10.6028/NIST.FIPS.204
+    NIST.SP.800-186:
+    NIST.FIPS.180-4:
+    NIST.FIPS.186-5:
 
 informative:
     RFC5598:
@@ -73,8 +77,9 @@ This document describes how to find the
 relevant DNS record and how information is recorded within it.
 
 This document updates RFC 6376, which describes DKIM, by clarifying
-the RSA public key format and by deprecating key record features
-that have not turned out to be useful. It also describes which
+the RSA public key format, by deprecating key record features
+that have not turned out to be useful, and by defining two new
+key types and a new signing algorithm. It also describes which
 parts of the key record are relevant to DomainKeys Identified Mail
 v2 (DKIM2) and describes a new Domain Policy Record for DKIM2 that
 can hold domain-wide settings.
@@ -101,6 +106,9 @@ key storage system used by DKIM1 as updated by [RFC8301] and [RFC8463]
 to be of little practical use. It also states which of these
 features DKIM2 uses.
 
+This document also defines the "nistp384" and "mldsa44" key types,
+and the signing algorithm that DKIM1 can use with "nistp384" keys.
+
 Further, a new DKIM2-only Domain Policy Record is defined. DKIM1
 does not use this.
 
@@ -110,7 +118,7 @@ This section defines terms used in the rest of the document.
 
 {::boilerplate bcp14-tagged}
 
-Terms such as Signer, Verifier, Signing Domain and Selector
+Terms such as Signer, Verifier, Signing Domain, Selector and Authentic
 are used as defined in [DKIM2SPEC]. Basic email terminology is
 taken from [RFC5598].
 
@@ -189,10 +197,10 @@ DKIM keys are stored in a subdomain named "_domainkey".  Given a
 Signing Domain "example.com" and a Selector of "foo.bar", the DNS
 query will be for "foo.bar._domainkey.example.com".
 
-Keys are held in a TXT RR at the selector name. Strings in a TXT RR
+Keys are held in a TXT RR at the Selector name. Strings in a TXT RR
 MUST be concatenated together before use with no intervening
 whitespace. TXT records that begin with a "v=" tag with a value
-other than "DKIM1" are ignored. If more than one record then
+other than "DKIM1" MUST be ignored. If more than one record then
 remains, this is an error.
 
 ABNF:
@@ -203,17 +211,19 @@ ABNF:
 
 The overall syntax is a Tag=Value list as described in {{tagvalue}}.
 
-Key records are defined for three key types:
+Key records are defined for four key types:
 
-| Key type  | Algorithm              | DKIM1 usage                | DKIM2 usage     |
-|-----------|------------------------|----------------------------|-----------------|
-| "rsa"     | RSA {{RFC8017}}        | {{RFC6376}}, {{RFC8301}}   | {{DKIM2SPEC}}   |
-| "ed25519" | Ed25519 {{RFC8032}}    | {{RFC8463}}                | {{DKIM2SPEC}}   |
-| "mldsa44" | ML-DSA-44 {{FIPS-204}} | not defined                | {{DKIM2SPEC}}   |
+| Key type   | Algorithm                 | DKIM1 usage              | DKIM2 usage   |
+|------------|---------------------------|--------------------------|---------------|
+| "rsa"      | RSA {{RFC8017}}           | {{RFC6376}}, {{RFC8301}} | {{DKIM2SPEC}} |
+| "ed25519"  | Ed25519 {{RFC8032}}       | {{RFC8463}}              | {{DKIM2SPEC}} |
+| "nistp384" | P-384 {{NIST.SP.800-186}} | {{dkim1-algs}}           | {{DKIM2SPEC}} |
+| "mldsa44"  | ML-DSA-44 {{FIPS-204}}    | not defined              | {{DKIM2SPEC}} |
 {: #keytypes title="Key types"}
 
 The algorithms used with these keys, and the RSA key sizes, are
-specified in [DKIM2SPEC]; for DKIM1 see [RFC8301].
+specified in [DKIM2SPEC]. For DKIM1 see [RFC8301] for "rsa",
+[RFC8463] for "ed25519", and {{dkim1-algs}} for "nistp384".
 
 The current valid tags for key records are described below. The p=
 tag MUST be present; all other tags are optional. It is RECOMMENDED
@@ -225,10 +235,11 @@ in DKIM1 key records, and DKIM2 ignores them if they are present.
 ## v= Version of the DKIM key record
 
 If specified, this tag MUST be set to "DKIM1" (without the quotes) and
-an exact match with those characters is required. If absent, the record
+an exact match with those characters is required. DKIM2 re-uses DKIM1
+keys, so DO NOT set the string to "DKIM2". If absent, the record
 is processed as if v=DKIM1 were present. This tag MUST be the first tag
 in the record. Records beginning with a "v=" tag with any other value
-MUST be discarded.
+MUST be ignored.
 
 ABNF:
 
@@ -241,23 +252,31 @@ the value "rsa" is used.
 
 The p= tag is interpreted for the different key types as follows:
 
-rsa: p= is an ASN.1 DER-encoded [ITU-X660-1997] RSAPublicKey
+rsa: p= is an ASN.1 DER-encoded [ITU-X690-2021] RSAPublicKey
 ([RFC8017], Sections 3.1 and A.1.1) or a SubjectPublicKeyInfo
 containing one ([RFC5280], [RFC4055]).
 
 ed25519: p= is the 32-octet Ed25519 public key [RFC8463].
 
+nistp384: p= is the 97-octet uncompressed P-384 public key
+[NIST.SP.800-186], encoded as described in [RFC5480]
+(the octet 0x04 followed by the 48-octet x and y coordinates),
+with no SubjectPublicKeyInfo or other wrapper.
+
 mldsa44: p= is the 1312-octet ML-DSA-44 public key output by
 ML-DSA.KeyGen (Algorithm 1 of [FIPS-204], encoded by pkEncode,
 Algorithm 22), with no SubjectPublicKeyInfo or other wrapper.
 
-DKIM1 Signers and Verifiers MUST support "rsa".
-DKIM2 Verifiers MUST support all three key types.
+DKIM1 Signers and Verifiers MUST support "rsa", and DKIM1
+Verifiers MUST support "ed25519" [RFC8463]. DKIM1 Signers and
+Verifiers MAY support "nistp384".
+DKIM2 Verifiers MUST support all four key types.
 
 ABNF:
 
     key-k-tag        = %s"k" [FWS] "=" [FWS] key-k-tag-type
-    key-k-tag-type   = %s"rsa" / %s"ed25519" / %s"mldsa44" /
+    key-k-tag-type   = %s"rsa" / %s"ed25519" / %s"nistp384" /
+                       %s"mldsa44" /
                        x-key-k-tag-type
     x-key-k-tag-type = hyphenated-word ; for future extension
 
@@ -266,7 +285,10 @@ ABNF:
 The public key data is a base64string whose format depends on
 the k= tag. An empty value means that this public key has been
 revoked. An "ed25519" key that is not 32 octets, or an "mldsa44"
-key that is not 1312 octets, is malformed.
+key that is not 1312 octets, is malformed. A "nistp384" key
+that is not 97 octets (or whose first octet is not 0x04) or
+where the key is not a valid point on P-384 (see [NIST.SP.800-186])
+is malformed.
 
 ABNF:
 
@@ -283,7 +305,8 @@ ABNF:
 
     key-h-tag       = %s"h" [FWS] "=" [FWS] key-h-tag-alg
                          *( [FWS] ":" [FWS] key-h-tag-alg )
-    key-h-tag-alg   = %s"sha1" / %s"sha256" / x-key-h-tag-alg
+    key-h-tag-alg   = %s"sha1" / %s"sha256" / %s"sha384" /
+                      x-key-h-tag-alg
     x-key-h-tag-alg = hyphenated-word ; for future extension
 
 ## n= Notes that might be of interest to a human
@@ -327,7 +350,10 @@ ABNF:
 The Domain Policy Record for a domain is a TXT RR at "_domainkey"
 under that domain (for "example.com", "_domainkey.example.com").
 
-This record is used by DKIM2 and not by DKIM1.
+This record is used by DKIM2 and not by DKIM1. It controls
+whether or not a subdomain's signature can make a From header
+field using a parent domain Authentic (see [DKIM2SPEC] for the
+details).
 
 It is a Tag=Value list (see {{tagvalue}}). The two current valid
 tags are described below. The v= tag MUST be present; the f= tag
@@ -337,7 +363,8 @@ TXT records at that name that do not begin with v=DKIM1 are
 ignored. If more than one remains, this is an error.
 
 If the "strict" flag is absent, or there is no f= tag, or
-there is no Domain Policy Record, subdomains are authorized.
+there is no Domain Policy Record, then the default holds and
+subdomains are authorized.
 
 The record applies only to the domain that holds it; it is not
 inherited by subdomains or parents.
@@ -376,9 +403,35 @@ This document updates [RFC6376] as follows:
   SubjectPublicKeyInfo containing one. This resolves errata
   3017, 6674 and 7001.
 
-- TXT records at a selector name that begin with v= other
+- TXT records at a Selector name that begin with v= other
   than "DKIM1" are ignored; more than one remaining record is
   an error.
+
+- The "nistp384" key type and the "nistp384-sha384" signing
+  algorithm are added, as will now be specified.
+
+## The DKIM1 P-384-SHA384 signing algorithm {#dkim1-algs}
+
+This section defines the P-384-SHA384 signing algorithm
+denoted by the "nistp384-sha384" value in the a= tag of the
+DKIM-Signature header field [RFC6376].
+
+The P-384-SHA384 signing algorithm computes data-hash as
+described in Section 3.7 of [RFC6376], using SHA-384
+[NIST.FIPS.180-4] as the hash-alg. It signs data-hash with ECDSA
+(Section 6 of [NIST.FIPS.186-5]) on the curve P-384
+[NIST.SP.800-186], using a key of key type "nistp384". The hash
+MUST NOT be truncated or converted into any form other than its
+native binary form before being signed.
+
+The signature is the 96-octet concatenation of r and s, each
+encoded as a 48-octet unsigned big-endian integer. It is placed,
+in base64, in the b= tag.
+
+ABNF:
+
+    sig-a-tag-k =/ %s"nistp384"
+    sig-a-tag-h =/ %s"sha384"
 
 # IANA Considerations
 
@@ -409,13 +462,22 @@ Policy Record. A tag name is registered once and has one meaning."
 
 ## DKIM Key Type
 
-IANA is requested to update the "rsa" entry and to add the "mldsa44"
-entry as follows:
+IANA is requested to update the "rsa" entry and to add the
+"nistp384" and "mldsa44" entries as follows:
 
-| TYPE    | REFERENCE            | STATUS |
-|---------|----------------------|--------|
-| rsa     | [RFC8017], RFC XXXX  | active |
-| mldsa44 | [FIPS-204], RFC XXXX | active |
+| TYPE     | REFERENCE                   | STATUS |
+|----------|-----------------------------|--------|
+| rsa      | [RFC8017], RFC XXXX         | active |
+| nistp384 | [NIST.SP.800-186], RFC XXXX | active |
+| mldsa44  | [FIPS-204], RFC XXXX        | active |
+
+## DKIM Hash Algorithms
+
+IANA is requested to add the following entry:
+
+| TYPE   | REFERENCE                    | STATUS |
+|--------|------------------------------|--------|
+| sha384 | [NIST.FIPS.180-4], RFC XXXX  | active |
 
 ## DKIM Service Types
 
@@ -463,6 +525,11 @@ key records beneath it.
 
 # Security Considerations
 
+A "nistp384" key that is not a valid point on P-384 is malformed
+(see p=); ECDSA implementations may not behave predictably
+when given such a key (see [NIST.SP.800-186] for how a point is
+validated).
+
 An "mldsa44" key of the wrong length is malformed (see p=);
 accepting one would lose the strong unforgeability ML-DSA
 provides (Section 3.6.2 of [FIPS-204]).
@@ -471,7 +538,8 @@ See also the Security Considerations of [RFC6376] and [DKIM2SPEC].
 
 --- back
 
-# Acknowledgments {#acks :numbered="false"}
+# Acknowledgments {#acks}
+{:numbered="false"}
 
 The parent document to this is DKIM [RFC6376] from which the vast
 majority of content is copied with only slight editing to update for
@@ -491,6 +559,13 @@ review comments.
 {:numbered="false"}
 
 RFC Editor: please remove this section before publication.
+
+## draft-ietf-dkim-dkim2-dns-04
+{:numbered="false"}
+
+* Fixed normative references and tidied throughout
+* Added P-384
+* Added the nistp384-sha384 a= value, so that DKIM1 can use P-384 keys
 
 ## draft-ietf-dkim-dkim2-dns-03
 {:numbered="false"}
