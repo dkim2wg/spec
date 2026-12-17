@@ -1,7 +1,7 @@
 ---
 title: DomainKeys Identified Mail Signatures v2 (DKIM2)
 abbrev: DKIM2 Signatures
-docname: draft-ietf-dkim-dkim2-spec-10
+docname: draft-ietf-dkim-dkim2-spec-11
 submissionType: IETF
 number:
 date:
@@ -2074,11 +2074,12 @@ The six states are:
 NONE:  The message does not contain any DKIM2-Signature or
        Message-Instance header fields.
 
-FULLPASS:  The message is a Fully Verified DKIM2 Message. It should be
-       noted that FULLPASS does not occur in [RFC8601], it has been
-       added in [AUTHRESULTS] as a subset of PASS.
+PASS:  The message is a Fully Verified DKIM2 Message.
 
-PASS:  The message is a Correctly Transported DKIM2 Message.
+LOCALPASS:  The message is a Correctly Transported DKIM2 Message but
+       it is not a Fully Verified DKIM2 Message.
+       It should be noted that LOCALPASS does not occur in [RFC8601];
+       it has been added in [AUTHRESULTS].
 
 FAIL:  Verification of the message was completed but concluded that
        it was not a Correctly Transported DKIM2 Message.
@@ -2100,7 +2101,7 @@ verification has become apparent.
 Verifiers wishing to communicate the results of verification to other
 parts of the mail system may do so in whatever manner they see fit. If
 they wish to provide a human-readable string to describe a result
-that is not a PASS or FULLPASS then, in order to provide the
+that is not a PASS or LOCALPASS then, in order to provide the
 maximum possible assistance to senders, they SHOULD use the text
 strings specified in this document. These human-readable messages
 are described with m=`<x>` or tag=`<y>` placeholders;
@@ -2823,6 +2824,12 @@ considerable disruption to existing custom and practice.
 {:numbered="false"}
 
 RFC Editor: please remove this section before publication.
+
+## draft-ietf-dkim-dkim2-spec-11
+{:numbered="false"}
+
+* A Fully Verified DKIM2 Message is a PASS.
+* LOCALPASS is used for non-PASS, but Correctly Transported.
 
 ## draft-ietf-dkim-dkim2-spec-10
 {:numbered="false"}
