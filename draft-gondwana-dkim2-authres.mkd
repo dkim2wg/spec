@@ -1,7 +1,7 @@
 ---
 title: Reporting DKIM2 Verification Results in Authentication-Results
 abbrev: DKIM2 Authentication-Results
-docname: draft-gondwana-dkim2-authres-02
+docname: draft-gondwana-dkim2-authres-03
 submissionType: IETF
 number:
 date:
@@ -60,7 +60,7 @@ The Authentication-Results header field ([RFC8601]) is the standard
 means by which an Administrative Management Domain (ADMD) records the
 outcome of message authentication for the benefit of other elements
 within that same ADMD. [DKIM2] anticipates this: it defines its
-verification outcomes as four states chosen "for compatibility with
+verification outcomes as six states chosen "for compatibility with
 the Authentication-Results header field", and it defines a set of
 human-readable strings which a Verifier is directed to use when
 describing a failure. It leaves to this document how any of this is
@@ -87,8 +87,9 @@ The key words "MUST", "MUST NOT", "REQUIRED", "SHALL", "SHALL NOT",
 are presented in ALL UPPERCASE.
 
 Basic email terminology is taken from [RFC5598]. The terms Signer,
-Verifier, Originator, Signing Domain and Chain of Custody are used as
-defined in [DKIM2].
+Verifier, Originator, Signing Domain, Chain of Custody, Null Recipe,
+Correctly Transported DKIM2 Message and Fully Verified DKIM2 Message
+are used as defined in [DKIM2].
 
 Syntax descriptions use Augmented BNF (ABNF) [RFC5234]. The tokens
 "FWS", "comment", "ctext" and "quoted-pair" are imported from
@@ -110,13 +111,14 @@ as a whole: the Chain of Custody either holds or it does not.
 
 ## Result values {#results}
 
-The five output states defined in [DKIM2] map onto result values as
+The six output states defined in [DKIM2] map onto result values as
 follows:
 
 | DKIM2 output state | Result value |
 |---|---|
 | NONE | none |
 | PASS | pass |
+| LOCALPASS | localpass |
 | FAIL | fail |
 | PERMERROR | permerror |
 | TEMPERROR | temperror |
@@ -134,6 +136,28 @@ A Verifier which attempts DKIM2 verification SHOULD report
 distinction is available. Note that this is distinct from the
 "no-result" production of [RFC8601], which records that no
 authentication of any kind was performed on the message.
+
+The "pass" result means the message is a Fully Verified DKIM2
+Message as defined in [DKIM2]: every signature and every hash
+verified, and each earlier version of the message can be
+reconstructed.
+
+The "localpass" result means the message is a Correctly Transported
+DKIM2 Message but not a Fully Verified DKIM2 Message. Every signature
+verified, but a Message-Instance header field contains a Null Recipe,
+so the Verifier could not reconstruct the message body as it was
+before that change, and could not check the body hash in any
+lower-numbered Message-Instance header field. Whether to accept the
+changes made by the system which added the Null Recipe is a matter
+for local policy. [DKIM2] describes the limits on forwarding such a
+message to another system.
+
+A Verifier whose local policy does not accept the Null Recipe
+reports "permerror", as [DKIM2] directs, rather than "localpass".
+
+The "localpass" result is not one of the result values defined in
+[RFC8601]. It is registered in {{iana-results}} as Section 2.7.7 of
+[RFC8601] requires.
 
 No other result values are defined. In particular a DKIM2
 verification does not produce "neutral" or "policy" results.
@@ -164,17 +188,23 @@ malformed that no "d=" value can be extracted from it.
 
 A Verifier MAY report "header.d" alongside any result value, and
 doing so assists diagnosis. However, the domain is an authenticated
-identity only when the reported result is "pass". Consumers MUST NOT
-use "header.d" as an input to reputation or message disposition
-decisions unless the reported result is "pass".
+identity only when the reported result is "pass" or "localpass".
+Consumers MUST NOT use "header.d" as an input to reputation or
+message disposition decisions unless the reported result is "pass"
+or "localpass".
+
+When the reported result is "localpass", the signature of this
+domain verified, but the message body it signed cannot be
+reconstructed. The body as received is attributable to the system
+which added the Null Recipe, not to this domain.
 
 ### header.i {#header-i}
 
 The value of the "i=" tag of the DKIM2-Signature header field to
 which the reported failure is attributed.
 
-This property MUST be omitted when the result is "pass" or "none". It
-MUST also be omitted where the reported failure cannot be attributed
+This property MUST be omitted when the result is "pass", "localpass"
+or "none". It MUST also be omitted where the reported failure cannot be attributed
 to any one signature.
 
 Where a Verifier has ceased verifying once the outcome was known, as
@@ -213,8 +243,8 @@ NOT rely on its internal structure. Implementers requiring a
 machine-readable signal MUST use the result value and the properties
 defined in {{properties}}.
 
-When the reported result is anything other than "pass" or "none", the
-comment SHOULD include, verbatim, the relevant human-readable string
+When the reported result is anything other than "pass", "localpass"
+or "none", the comment SHOULD include, verbatim, the relevant human-readable string
 defined in [DKIM2], with its "`<x>`", "`<y>`", "`<value>`", "`<s1>`"
 and "`<s2>`" placeholders substituted as that document directs.
 [DKIM2] already instructs Verifiers to use those strings so as to
@@ -292,8 +322,8 @@ trustworthiness for a "dkim2" result from the nature of DKIM2 itself.
 
 ## Results do not transfer {#no-transfer}
 
-A "dkim2=pass" records that the Chain of Custody verified as far as
-the reporting Verifier, in the SMTP transaction in which that
+A "dkim2=pass" or "dkim2=localpass" records that the Chain of Custody
+verified as far as the reporting Verifier, in the SMTP transaction in which that
 Verifier received the message. It says nothing about any subsequent
 hop: [DKIM2] binds the highest-numbered DKIM2-Signature header field
 to the MAIL FROM and RCPT TO of a particular transaction, so a
@@ -320,6 +350,13 @@ A message which passed through a mailing list, verifying correctly:
     Authentication-Results: mx.example.net;
       dkim2=pass (i=1 sender.example.com pass,
        i=2 list.example.org pass) header.d=sender.example.com
+
+A message whose body was rewritten by a security gateway which
+recorded the change as a Null Recipe:
+
+    Authentication-Results: mx.example.net;
+      dkim2=localpass (i=1 sender.example.com pass,
+       i=2 gateway.example.net pass) header.d=sender.example.com
 
 A four-hop message whose third signature does not verify. The
 Verifier worked downwards from the most recently applied signature
@@ -385,7 +422,7 @@ Authentication Methods" registry:
 No new ptype is required; both properties use the existing "header"
 ptype.
 
-## Email Authentication Result Names registry
+## Email Authentication Result Names registry {#iana-results}
 
 IANA is requested to add the following entries to the "Email
 Authentication Result Names" registry:
@@ -394,6 +431,7 @@ Authentication Result Names" registry:
 |---|---|---|---|
 | dkim2 | none | this document, {{results}} | active |
 | dkim2 | pass | this document, {{results}} | active |
+| dkim2 | localpass | this document, {{results}} | active |
 | dkim2 | fail | this document, {{results}} | active |
 | dkim2 | permerror | this document, {{results}} | active |
 | dkim2 | temperror | this document, {{results}} | active |
@@ -426,12 +464,22 @@ that they do not attest in any way as to whether the message will be
 of value to the recipient or whether any declared modifications were
 benign.
 
-A "dkim2=pass" therefore means that the Chain of Custody held. It
-does not mean the message is wanted, truthful, or safe, and it does
-not mean that the changes made by intermediaries in the chain were
-harmless. Consumers which treat "pass" as a proxy for any of those
-properties will be wrong, and can be made wrong deliberately by an
-attacker who constructs a correctly signed chain.
+A "dkim2=pass" or "dkim2=localpass" therefore means that the Chain
+of Custody held. It does not mean the message is wanted, truthful,
+or safe, and it does not mean that the changes made by
+intermediaries in the chain were harmless. Consumers which treat
+either result as a proxy for any of those properties will be wrong,
+and can be made wrong deliberately by an attacker who constructs a
+correctly signed chain.
+
+With "pass", a consumer can reconstruct each earlier version of the
+message and judge the changes for itself. With "localpass" it cannot:
+any system which signs can replace the whole message body and record
+the change as a Null Recipe. A consumer which handles "localpass" as
+it handles "pass" accepts body content from every such system. For
+example, a forwarder replaces the body of a message from a
+well-regarded Originator, and the consumer filters the new body on
+that Originator's reputation.
 
 ## Attacker-influenced comment content
 
@@ -472,6 +520,13 @@ at trust boundaries, in both directions.
 
 Changes from Earlier Versions
 =============================
+
+draft-gondwana-dkim2-authres-03
+
+Aligned with draft-ietf-dkim-dkim2-spec-11, which has six output
+states. "pass" now means a Fully Verified DKIM2 Message. Added
+"localpass" for a message which is Correctly Transported but
+contains a Null Recipe.
 
 draft-gondwana-dkim2-authres-02
 
